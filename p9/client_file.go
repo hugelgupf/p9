@@ -420,6 +420,15 @@ func (c *clientFile) readAt(p []byte, offset int64) (int, error) {
 		return 0, err
 	}
 
+	// A server may return fewer bytes than asked for, never more. Nothing
+	// before this point holds the reply against the request: rread.decode
+	// only checks count against the payload it arrived with, and recv
+	// allocates a fresh buffer for a payload that does not fit p. Passing
+	// the count up as is would return an n past the end of p.
+	if len(rread.Data) > len(p) {
+		return 0, &ErrBadCount{Count: uint32(len(rread.Data)), Requested: uint32(len(p))}
+	}
+
 	// The message may have been truncated, or for some reason a new buffer
 	// allocated. This isn't the common path, but we make sure that if the
 	// payload has changed we copy it. See transport.go for more information.
@@ -449,6 +458,12 @@ func (c *clientFile) writeAt(p []byte, offset int64) (int, error) {
 	rwrite := rwrite{}
 	if err := c.client.sendRecv(&twrite{fid: c.fid, Offset: uint64(offset), Data: p}, &rwrite); err != nil {
 		return 0, err
+	}
+
+	// Same as in readAt: the server cannot have written more than it was
+	// sent, and rwrite.decode does not know how much that was.
+	if rwrite.Count > uint32(len(p)) {
+		return 0, &ErrBadCount{Count: rwrite.Count, Requested: uint32(len(p))}
 	}
 
 	return int(rwrite.Count), nil

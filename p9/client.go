@@ -50,6 +50,18 @@ func (e *ErrBadResponse) Error() string {
 	return fmt.Sprintf("unexpected message type: got %v, want %v", e.Got, e.Want)
 }
 
+// ErrBadCount indicates an Rread or Rwrite claimed more bytes than its
+// request asked for.
+type ErrBadCount struct {
+	Count     uint32
+	Requested uint32
+}
+
+// Error returns a highly descriptive error.
+func (e *ErrBadCount) Error() string {
+	return fmt.Sprintf("count %d exceeds the %d bytes requested", e.Count, e.Requested)
+}
+
 // response is the asynchronous return from recv.
 //
 // This is used in the pending map below.
