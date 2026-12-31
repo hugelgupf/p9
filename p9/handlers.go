@@ -705,8 +705,22 @@ func (t *tread) handle(cs *connState) message {
 	}
 	defer ref.DecRef()
 
-	// Constrain the size of the read buffer.
-	if int(t.Count) > int(maximumLength) {
+	// Constrain the size of the read buffer to the msize negotiated in
+	// Tversion. The read buffer pool is sized by that msize, so a count
+	// larger than it (but no larger than maximumLength, the old bound)
+	// sliced past the buffer and panicked in this handler. A count
+	// that fits the buffer but leaves no room for the Rread header and
+	// count field was no better: the reply exceeded the negotiated
+	// msize, which a conforming client rejects and then loses sync
+	// with the stream. ENOBUFS is what a count over maximumLength
+	// already got.
+	msize := atomic.LoadUint32(&cs.messageSize)
+	if msize == 0 {
+		// No Tversion yet, so there is no negotiated msize and the
+		// read buffer pool is not initialized.
+		return newErr(linux.EINVAL)
+	}
+	if msize <= headerLength+4 || t.Count > msize-headerLength-4 {
 		return newErr(linux.ENOBUFS)
 	}
 
@@ -757,6 +771,11 @@ func (t *tread) handle(cs *connState) message {
 		}
 	}); err != nil && !errors.Is(err, io.EOF) {
 		return newErr(err)
+	}
+	if n < 0 || n > int(t.Count) {
+		// The backing file reported more bytes than it was given room
+		// for. Slicing the buffer by n below would panic.
+		return newErr(linux.EIO)
 	}
 
 	return &rreadServerPayloader{
