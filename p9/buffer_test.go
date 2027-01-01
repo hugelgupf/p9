@@ -15,6 +15,8 @@
 package p9
 
 import (
+	"math"
+	"strings"
 	"testing"
 )
 
@@ -27,5 +29,24 @@ func TestBufferOverrun(t *testing.T) {
 	}
 	if s := buf.ReadString(); s != "" {
 		t.Errorf("overrun read got %s, want empty", s)
+	}
+}
+
+func TestWriteStringLength(t *testing.T) {
+	longest := strings.Repeat("a", math.MaxUint16)
+
+	var buf buffer
+	buf.WriteString(longest)
+	if buf.isOverrun() {
+		t.Fatalf("WriteString of %d bytes overran the buffer", len(longest))
+	}
+	if got := buf.ReadString(); got != longest {
+		t.Errorf("ReadString: got %d bytes, want the %d written", len(got), len(longest))
+	}
+
+	buf = buffer{}
+	buf.WriteString(longest + "a")
+	if !buf.isOverrun() {
+		t.Errorf("WriteString of %d bytes did not overrun the buffer", len(longest)+1)
 	}
 }

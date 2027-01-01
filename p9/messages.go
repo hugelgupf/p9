@@ -196,7 +196,7 @@ func (t *twalk) decode(b *buffer) {
 func (t *twalk) encode(b *buffer) {
 	b.WriteFID(t.fid)
 	b.WriteFID(t.newFID)
-	b.Write16(uint16(len(t.Names)))
+	b.WriteLength(len(t.Names))
 	for _, name := range t.Names {
 		b.WriteString(name)
 	}
@@ -231,7 +231,7 @@ func (r *rwalk) decode(b *buffer) {
 
 // encode implements encoder.encode.
 func (r *rwalk) encode(b *buffer) {
-	b.Write16(uint16(len(r.QIDs)))
+	b.WriteLength(len(r.QIDs))
 	for _, q := range r.QIDs {
 		q.encode(b)
 	}
@@ -1638,6 +1638,10 @@ func (r *rreaddir) encode(b *buffer) {
 	payloadSize := 0
 	for _, d := range r.Entries {
 		d.encode(&entriesBuf)
+		if entriesBuf.isOverrun() {
+			b.markOverrun()
+			break
+		}
 		if len(entriesBuf.data) > int(r.Count) {
 			break
 		}
@@ -1802,7 +1806,7 @@ func (t *twalkgetattr) decode(b *buffer) {
 func (t *twalkgetattr) encode(b *buffer) {
 	b.WriteFID(t.fid)
 	b.WriteFID(t.newFID)
-	b.Write16(uint16(len(t.Names)))
+	b.WriteLength(len(t.Names))
 	for _, name := range t.Names {
 		b.WriteString(name)
 	}
@@ -1847,7 +1851,7 @@ func (r *rwalkgetattr) decode(b *buffer) {
 func (r *rwalkgetattr) encode(b *buffer) {
 	r.Valid.encode(b)
 	r.Attr.encode(b)
-	b.Write16(uint16(len(r.QIDs)))
+	b.WriteLength(len(r.QIDs))
 	for _, q := range r.QIDs {
 		q.encode(b)
 	}

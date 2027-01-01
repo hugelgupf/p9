@@ -544,6 +544,11 @@ func (cs *connState) handleRequest() bool {
 	// Send back the result.
 	cs.sendMu.Lock()
 	err = send(cs.server.log, cs.r, tag, r)
+	if _, ok := err.(ConnError); err != nil && !ok {
+		// The reply could not be encoded and nothing was sent. The
+		// client is still waiting for an answer.
+		err = send(cs.server.log, cs.r, tag, newErr(err))
+	}
 	cs.sendMu.Unlock()
 	if err != nil {
 		cs.server.log.Printf("p9.send: %v", err)
