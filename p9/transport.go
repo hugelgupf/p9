@@ -22,6 +22,7 @@ import (
 	"net"
 	"sync"
 
+	"github.com/hugelgupf/p9/linux"
 	"github.com/hugelgupf/p9/vecnet"
 	"github.com/u-root/uio/ulog"
 )
@@ -76,14 +77,36 @@ var dataPool = sync.Pool{
 	},
 }
 
-// send sends the given message over the socket.
-func send(l ulog.Logger, w io.Writer, tag tag, m message) error {
+// encodeMessage encodes everything but the header and payload of m.
+//
+// linux.ENAMETOOLONG is returned if m has a string or list that is too long for
+// its 16-bit length.
+func encodeMessage(m message) (*buffer, error) {
 	data := dataPool.Get().(*[]byte)
-	dataBuf := buffer{data: (*data)[:0]}
+	dataBuf := &buffer{data: (*data)[:0]}
 
 	// Encode the message. The buffer will grow automatically.
-	m.encode(&dataBuf)
+	m.encode(dataBuf)
+	if dataBuf.isOverrun() {
+		return nil, linux.ENAMETOOLONG
+	}
+	return dataBuf, nil
+}
 
+// send sends the given message over the socket.
+//
+// On a socket error, a ConnError is returned. Any other error means that m
+// could not be encoded and that nothing was written.
+func send(l ulog.Logger, w io.Writer, tag tag, m message) error {
+	dataBuf, err := encodeMessage(m)
+	if err != nil {
+		return err
+	}
+	return sendEncoded(l, w, tag, m, dataBuf)
+}
+
+// sendEncoded sends m, which encodeMessage encoded to dataBuf, over the socket.
+func sendEncoded(l ulog.Logger, w io.Writer, tag tag, m message, dataBuf *buffer) error {
 	l.Printf("send [w %p] [Tag %06d] %s", w, tag, m)
 
 	// Get our vectors to send.

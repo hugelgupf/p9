@@ -16,6 +16,7 @@ package p9
 
 import (
 	"encoding/binary"
+	"math"
 )
 
 // encoder is used for messages and 9P primitives.
@@ -28,7 +29,8 @@ type encoder interface {
 
 	// encode encodes to the given buffer.
 	//
-	// This may not fail.
+	// This may not fail, a length that does not fit its field will be
+	// recorded in the buffer.
 	encode(b *buffer)
 }
 
@@ -72,7 +74,8 @@ func (b *buffer) has(n int) bool {
 // markOverrun immediately marks this buffer as overrun.
 //
 // This is used by ReadString, since some invalid data implies the rest of the
-// buffer is no longer valid either.
+// buffer is no longer valid either, and by WriteLength for a length that cannot
+// be encoded.
 func (b *buffer) markOverrun() {
 	b.overflow = true
 }
@@ -244,9 +247,24 @@ func (b *buffer) WriteMsgType(t msgType) {
 	b.Write8(uint8(t))
 }
 
+// WriteLength writes the 16-bit length of a string or list.
+//
+// The buffer is marked as overrun if n does not fit. The peer would otherwise
+// read the truncated length and take the rest of the string or list for the
+// fields that follow it.
+func (b *buffer) WriteLength(n int) {
+	if n > math.MaxUint16 {
+		b.markOverrun()
+	}
+	b.Write16(uint16(n))
+}
+
 // WriteString serializes the given string.
 func (b *buffer) WriteString(s string) {
-	b.Write16(uint16(len(s)))
+	b.WriteLength(len(s))
+	if b.isOverrun() {
+		return
+	}
 	for i := 0; i < len(s); i++ {
 		b.Write8(byte(s[i]))
 	}

@@ -288,6 +288,13 @@ func (c *Client) waitAndRecv(done chan error) error {
 //
 // This is called by internal functions.
 func (c *Client) sendRecv(tm message, rm message) error {
+	// Encode before the tag is pending, so that a message that cannot be
+	// encoded leaves no state behind.
+	data, err := encodeMessage(tm)
+	if err != nil {
+		return fmt.Errorf("encode: %w", err)
+	}
+
 	t, ok := c.tagPool.Get()
 	if !ok {
 		return ErrOutOfTags
@@ -307,7 +314,7 @@ func (c *Client) sendRecv(tm message, rm message) error {
 
 	// Send the request over the wire.
 	c.sendMu.Lock()
-	err := send(c.log, c.conn, tag(t), tm)
+	err = sendEncoded(c.log, c.conn, tag(t), tm, data)
 	c.sendMu.Unlock()
 	if err != nil {
 		return fmt.Errorf("send: %w", err)

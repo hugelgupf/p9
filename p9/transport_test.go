@@ -15,10 +15,16 @@
 package p9
 
 import (
+	"bytes"
+	"errors"
+	"math"
 	"net"
 	"reflect"
+	"strings"
 	"testing"
 
+	"github.com/hugelgupf/p9/linux"
+	"github.com/u-root/uio/ulog"
 	"github.com/u-root/uio/ulog/ulogtest"
 )
 
@@ -143,6 +149,33 @@ func TestSendAndRecv(t *testing.T) {
 				t.Fatalf("got err nil expected non-nil")
 			}
 			<-fin
+		})
+	}
+}
+
+func TestSendRefusesLengthsOver16Bits(t *testing.T) {
+	const tooMany = math.MaxUint16 + 1
+	long := strings.Repeat("a", tooMany)
+
+	for _, tt := range []struct {
+		name string
+		m    message
+	}{
+		{"string", &tunlinkat{Name: long}},
+		{"Twalk names", &twalk{Names: make([]string, tooMany)}},
+		{"Rwalk QIDs", &rwalk{QIDs: make([]QID, tooMany)}},
+		{"Twalkgetattr names", &twalkgetattr{Names: make([]string, tooMany)}},
+		{"Rwalkgetattr QIDs", &rwalkgetattr{QIDs: make([]QID, tooMany)}},
+		{"Rreaddir entry", &rreaddir{Count: maximumLength, Entries: []Dirent{{Name: long}}}},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			var w bytes.Buffer
+			if err := send(ulog.Null, &w, tag(1), tt.m); !errors.Is(err, linux.ENAMETOOLONG) {
+				t.Errorf("send: got err = %v, want = ENAMETOOLONG", err)
+			}
+			if w.Len() != 0 {
+				t.Errorf("send wrote %d bytes, want none", w.Len())
+			}
 		})
 	}
 }
